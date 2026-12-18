@@ -13,6 +13,13 @@ describe("nextDispatchDate (Part 2)", () => {
   it("next day when approved in the afternoon", () => {
     expect(nextDispatchDate(new Date("2027-01-11T12:30:00Z"))).toBe("2027-01-12");
   });
+  it("uses UK local time for the noon cutoff during BST", () => {
+    expect(nextDispatchDate(new Date("2027-07-12T10:59:00Z"))).toBe("2027-07-12");
+    expect(nextDispatchDate(new Date("2027-07-12T11:00:00Z"))).toBe("2027-07-13");
+  });
+  it("sends an order approved at exactly noon on the next dispatch day", () => {
+    expect(nextDispatchDate(new Date("2027-01-11T12:00:00Z"))).toBe("2027-01-12");
+  });
   it("Friday afternoon goes out on Monday", () => {
     expect(nextDispatchDate(new Date("2027-01-15T13:00:00Z"))).toBe("2027-01-18");
   });
@@ -21,6 +28,9 @@ describe("nextDispatchDate (Part 2)", () => {
   });
   it("skips closure dates", () => {
     expect(nextDispatchDate(new Date("2026-12-22T13:00:00Z"), XMAS)).toBe("2026-12-29");
+  });
+  it("skips a closure on the same day as a morning approval", () => {
+    expect(nextDispatchDate(new Date("2027-01-11T09:00:00Z"), ["2027-01-11"])).toBe("2027-01-12");
   });
   // Add your own tests below (summer time, exactly 12:00, ...).
 });

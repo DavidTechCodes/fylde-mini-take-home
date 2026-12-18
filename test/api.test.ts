@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { app } from "../src/app";
-import { resetDb } from "../src/db";
+import { db, resetDb } from "../src/db";
 
 beforeEach(() => resetDb());
 
@@ -43,6 +43,57 @@ describe("API", () => {
       { "x-user-id": "u_alice" },
     );
     expect(res.status).toBe(400);
+  });
+
+  it("does not let a customer read another customer's order", async () => {
+    const created = await post(
+      "/orders",
+      { lines: [{ productId: 1, quantity: 1 }] },
+      { "x-user-id": "u_alice" },
+    );
+    const { data } = (await created.json()) as { data: { id: number } };
+    const res = await app.request(`/orders/${data.id}`, {
+      headers: { "x-user-id": "u_bob" },
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it.each([0, -1, 1.5])("rejects invalid order quantity %s", async (quantity) => {
+    const res = await post(
+      "/orders",
+      { lines: [{ productId: 1, quantity }] },
+      { "x-user-id": "u_alice" },
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("awards referral credit once despite webhook retries and later orders", async () => {
+    const headers = { "x-user-id": "u_bob" };
+    const first = await post(
+      "/orders",
+      { lines: [{ productId: 1, quantity: 1 }] },
+      headers,
+    );
+    const { data: firstOrder } = (await first.json()) as { data: { id: number } };
+    const payment = (orderId: number, paymentId: string) =>
+      post(
+        "/webhooks/payment",
+        { orderId, paymentId, status: "paid" },
+        { "x-webhook-secret": "test-secret" },
+      );
+
+    await payment(firstOrder.id, "pay-first");
+    await payment(firstOrder.id, "pay-first");
+    expect(db.users.find((user) => user.id === "u_alice")?.credit).toBe("5.00");
+
+    const second = await post(
+      "/orders",
+      { lines: [{ productId: 1, quantity: 1 }] },
+      headers,
+    );
+    const { data: secondOrder } = (await second.json()) as { data: { id: number } };
+    await payment(secondOrder.id, "pay-second");
+    expect(db.users.find((user) => user.id === "u_alice")?.credit).toBe("5.00");
   });
 
 });

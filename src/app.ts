@@ -45,7 +45,7 @@ const createOrderSchema = z.object({
     .array(
       z.object({
         productId: z.number(),
-        quantity: z.number(),
+        quantity: z.number().int().positive(),
       }),
     )
     .min(1),
@@ -91,7 +91,9 @@ app.post("/orders", async (c) => {
 // View one order
 app.get("/orders/:id", (c) => {
   const id = Number(c.req.param("id"));
-  const order = db.orders.find((o) => o.id === id);
+  const order = db.orders.find(
+    (o) => o.id === id && o.userId === c.get("userId"),
+  );
   if (!order) return c.json({ error: "Not found" }, 404);
   return c.json({ data: order });
 });
@@ -115,12 +117,28 @@ app.post("/webhooks/payment", async (c) => {
   const order = db.orders.find((o) => o.id === parsed.data.orderId);
   if (!order) return c.json({ error: "Not found" }, 404);
 
+  const paymentUsedByAnotherOrder = db.orders.some(
+    (o) => o.id !== order.id && o.paymentId === parsed.data.paymentId,
+  );
+  if (paymentUsedByAnotherOrder) {
+    return c.json({ error: "Payment already used" }, 409);
+  }
+
   if (parsed.data.status === "paid") {
+    const isFirstSuccessfulPayment =
+      order.status !== "paid" &&
+      order.status !== "dispatched" &&
+      !db.orders.some(
+        (o) =>
+          o.id !== order.id &&
+          o.userId === order.userId &&
+          (o.status === "paid" || o.status === "dispatched"),
+      );
     order.status = "paid";
     order.paymentId = parsed.data.paymentId;
 
     const customer = db.users.find((u) => u.id === order.userId);
-    if (customer?.referredBy) {
+    if (isFirstSuccessfulPayment && customer?.referredBy) {
       const referrer = db.users.find((u) => u.id === customer.referredBy);
       if (referrer) {
         referrer.credit = (Number(referrer.credit) + REFERRAL_REWARD).toFixed(2);

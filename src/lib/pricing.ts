@@ -15,12 +15,17 @@ export function lastSinglePenDispatch(
   const singlePenIds = new Set(
     products.filter((p) => p.singlePen).map((p) => p.id),
   );
-  const match = orders.find(
-    (o) =>
-      o.dispatchedAt !== null &&
-      o.lines.some((l) => singlePenIds.has(l.productId)),
-  );
-  return match?.dispatchedAt ?? null;
+  return orders.reduce<Date | null>((latest, order) => {
+    if (
+      order.dispatchedAt === null ||
+      !order.lines.some((line) => singlePenIds.has(line.productId))
+    ) {
+      return latest;
+    }
+    return latest === null || order.dispatchedAt > latest
+      ? order.dispatchedAt
+      : latest;
+  }, null);
 }
 
 /**
@@ -33,10 +38,8 @@ export function isPriceLockActive(
   now: Date,
 ): boolean {
   if (!lastDispatch) return false;
-  const daysSince = Math.floor(
-    (now.getTime() - lastDispatch.getTime()) / DAY_MS,
-  );
-  return daysSince <= PRICE_LOCK_DAYS;
+  const elapsed = now.getTime() - lastDispatch.getTime();
+  return elapsed >= 0 && elapsed < PRICE_LOCK_DAYS * DAY_MS;
 }
 
 /** The price a customer pays for one unit of `product` right now. */
@@ -71,13 +74,13 @@ export function computeTotals(
     if (!product) throw new Error(`Unknown product ${line.productId}`);
     const lineTotal = Number(line.unitPrice) * line.quantity;
     subtotal += lineTotal;
-    vat += (lineTotal * product.vatRate) / 100;
+    vat += (lineTotal * product.vatRate) / (100 + product.vatRate);
   }
-  const total = subtotal + delivery;
+  const total = subtotal + Number(delivery);
   return {
     subtotal: subtotal.toFixed(2),
     vat: vat.toFixed(2),
     delivery,
-    total: String(total),
+    total: total.toFixed(2),
   };
 }
